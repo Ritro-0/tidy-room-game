@@ -35,9 +35,11 @@ export class LevelGame {
   setAside: number[] = [];
   stickers: string[] = [];
   status: Status = 'playing';
+  undosLeft: number;
 
   constructor(level: LevelData) {
     this.level = level;
+    this.undosLeft = level.undos;
     this.board = new Board(level.objects);
     this.found = level.waves[0].map(() => null);
     this.checkFail();
@@ -70,6 +72,21 @@ export class LevelGame {
       this.checkFail();
     }
     return { result, wave, status: this.status };
+  }
+
+  canUndo(): boolean {
+    return this.status !== 'won' && this.undosLeft > 0 && this.tray.length > 0;
+  }
+
+  /** Puts the most recently trayed object back where it was, reviving a failed level. Returns its uid. */
+  undo(): number | null {
+    if (!this.canUndo()) return null;
+    const uid = this.tray.pop()!;
+    this.board.removed.delete(uid);
+    this.undosLeft--;
+    this.status = 'playing';
+    this.checkFail();
+    return uid;
   }
 
   private resolveTap(uid: number): TapResult {

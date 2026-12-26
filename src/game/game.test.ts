@@ -10,7 +10,7 @@ function obj(kind: string, x: number, y: number, z: number, extra: Partial<Place
 }
 
 function level(objects: PlacedObject[], waves: string[][], traySize = 5): LevelData {
-  return { number: 1, seed: 0, roomW: 1000, roomH: 1000, objects, waves, traySize, parTimeSec: 60 };
+  return { number: 1, seed: 0, roomW: 1000, roomH: 1000, objects, waves, traySize, parTimeSec: 60, undos: 0 };
 }
 
 describe('Board', () => {
@@ -76,6 +76,22 @@ describe('LevelGame', () => {
     expect(out.status).toBe('failed');
   });
 
+  it('undo returns the last tray item to the room and revives a failed level', () => {
+    const mug = obj('mug', 100, 100, 0);
+    const pile = [obj('box', 100, 100, 1), obj('box', 100, 100, 2)];
+    const decoy = obj('sock', 600, 600, 3);
+    const g = new LevelGame({ ...level([mug, ...pile, decoy], [['mug']], 2), undos: 1 });
+    g.tap(decoy.uid);
+    expect(g.status).toBe('failed');
+    expect(g.undo()).toBe(decoy.uid);
+    expect(g.status).toBe('playing');
+    expect(g.board.isPresent(decoy.uid)).toBe(true);
+    expect(g.undosLeft).toBe(0);
+    g.tap(pile[1].uid);
+    g.tap(pile[0].uid);
+    expect(g.tap(mug.uid).status).toBe('won');
+  });
+
   it('clears the tray between waves and credits tray items to the next wave', () => {
     const mug = obj('mug', 100, 100, 0);
     const key = obj('key', 100, 100, 1);
@@ -92,10 +108,12 @@ describe('LevelGame', () => {
 
 describe('generateLevel', () => {
   it('produces solvable levels across the difficulty curve', () => {
-    for (let n = 1; n <= 30; n++) {
+    for (let n = 1; n <= 40; n++) {
       const lvl = generateLevel(n);
       const e = evaluate(lvl);
       expect(e.solvable, `level ${n}`).toBe(true);
+      expect(Math.max(...e.waveCosts), `level ${n} leaves a spare slot`).toBeLessThan(lvl.traySize);
+      if (n <= 3) expect(Math.max(...e.waveCosts), `level ${n} is easy`).toBeLessThanOrEqual(1);
       expect(new LevelGame(lvl).status, `level ${n}`).toBe('playing');
     }
   });

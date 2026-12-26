@@ -31,4 +31,6 @@ export interface LevelData {
   waves: string[][];
   traySize: number;
   parTimeSec: number;
+  /** How many tray moves the player may take back this level. */
+  undos: number;
 }

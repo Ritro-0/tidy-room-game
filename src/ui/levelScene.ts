@@ -52,6 +52,7 @@ export class LevelScene implements Scene {
   private readonly waveText: Text;
   private readonly timerText: Text;
   private readonly devText: Text | null;
+  private readonly undoButton: Container;
 
   private elapsedMs = 0;
   private busy = false;
@@ -71,9 +72,11 @@ export class LevelScene implements Scene {
     this.view.addChild(this.buildBackground());
     this.roomLayer.position.set(ROOM_X, ROOM_Y);
     this.view.addChild(this.roomLayer, this.slotLayer, this.iconLayer, this.flyLayer, this.overlayLayer);
+    this.roomLayer.sortableChildren = true;
 
     for (const o of this.game.board.present()) {
       const v = createObjectView(o);
+      v.zIndex = o.z;
       v.on('pointertap', () => this.onTap(o.uid));
       this.roomLayer.addChild(v);
       this.views.set(o.uid, v);
@@ -87,9 +90,13 @@ export class LevelScene implements Scene {
     this.timerText.position.set(DESIGN_W - 100, 50);
     this.view.addChild(menu, this.waveText, this.timerText);
 
-    this.devText = import.meta.env.DEV ? label('', { fontSize: 18, fill: PALETTE.cream }) : null;
+    this.undoButton = button('Undo', 200, 50, () => void this.undo(), PALETTE.sky);
+    this.undoButton.position.set(DESIGN_W / 2, TRAY_SLOT.y + TRAY_SLOT.size + 34);
+    this.view.addChild(this.undoButton);
+
+    this.devText = import.meta.env.DEV ? label('', { fontSize: 16, fill: PALETTE.cream }) : null;
     if (this.devText) {
-      this.devText.position.set(DESIGN_W / 2, DESIGN_H - 18);
+      this.devText.position.set(DESIGN_W / 2, DESIGN_H - 10);
       this.view.addChild(this.devText);
     }
 
@@ -210,6 +217,8 @@ export class LevelScene implements Scene {
     this.timerText.text = `${fmtTime(sec)} / ${fmtTime(this.game.level.parTimeSec)}`;
     this.timerText.style.fill = sec > this.game.level.parTimeSec ? PALETTE.terracotta : PALETTE.parchment;
     this.waveText.style.fill = PALETTE.parchment;
+    (this.undoButton.children[1] as Text).text = `Undo (${this.game.undosLeft})`;
+    this.undoButton.alpha = this.game.canUndo() ? 1 : 0.4;
     if (this.devText && this.game.status === 'playing') {
       this.devText.text = `dev: cheapest route needs ${this.game.slotsNeeded()} slot(s), ${this.game.freeSlots} free`;
     }
@@ -263,6 +272,38 @@ export class LevelScene implements Scene {
       }
     }
     await this.afterMove(out);
+  }
+
+  private async undo(): Promise<void> {
+    const failed = this.game.status === 'failed';
+    if ((this.busy && !failed) || this.trayIcons.length !== this.game.tray.length) return;
+    const uid = this.game.undo();
+    if (uid === null) return;
+    this.busy = true;
+    if (failed) this.clearOverlay();
+
+    const v = this.trayIcons.pop()!;
+    const o = this.game.board.get(uid);
+    const sx = v.x;
+    const sy = v.y;
+    const s0 = v.scale.x;
+    await tween(this.ticker, 380, (t) => {
+      const e = easeInOutQuad(t);
+      v.x = lerp(sx, ROOM_X + o.x, e);
+      v.y = lerp(sy, ROOM_Y + o.y, e) - Math.sin(t * Math.PI) * 70;
+      v.scale.set(lerp(s0, 1, e));
+    });
+    v.position.set(o.x, o.y);
+    v.scale.set(1);
+    v.eventMode = 'static';
+    this.roomLayer.addChild(v);
+    this.views.set(uid, v);
+    if (this.game.status === 'failed') await this.showFail();
+    else this.busy = false;
+  }
+
+  private clearOverlay(): void {
+    for (const c of this.overlayLayer.removeChildren()) c.destroy({ children: true });
   }
 
   private async afterMove(out: TapOutcome): Promise<void> {
@@ -365,8 +406,9 @@ export class LevelScene implements Scene {
       l.position.set(0, -90 + i * 48);
       box.addChild(l);
     });
+    const spacing = 540 / buttons.length;
     buttons.forEach((b, i) => {
-      b.position.set(buttons.length === 1 ? 0 : i === 0 ? -130 : 130, 180);
+      b.position.set((i - (buttons.length - 1) / 2) * spacing, 180);
       box.addChild(b);
     });
     this.overlayLayer.addChild(dim, box);
@@ -405,11 +447,14 @@ export class LevelScene implements Scene {
       [
         `The remaining items need ${short === Infinity ? 'more' : short} more tray slot${short === 1 ? '' : 's'} than you have left.`,
         '',
-        'Only move what is actually in the way.',
+        this.game.canUndo()
+          ? `Undo puts your last move back (${this.game.undosLeft} left).`
+          : 'Only move what is actually in the way.',
       ],
       [
-        button('Menu', 220, 90, () => this.host.showMenu(), PALETTE.parchmentDark),
-        button('Retry', 220, 90, () => this.host.showLevel(this.levelNumber), PALETTE.mustard),
+        button('Menu', 160, 90, () => this.host.showMenu(), PALETTE.parchmentDark),
+        button('Retry', 160, 90, () => this.host.showLevel(this.levelNumber), PALETTE.mustard),
+        ...(this.game.canUndo() ? [button('Undo', 160, 90, () => void this.undo(), PALETTE.sky)] : []),
       ],
     );
   }

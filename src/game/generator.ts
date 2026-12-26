@@ -22,22 +22,45 @@ export interface Difficulty {
   pileSpread: number;
   sticker: boolean;
   parTimeSec: number;
+  undos: number;
 }
 
+interface Tier {
+  upTo: number;
+  waves: number;
+  waveCost: [number, number];
+  instances: [number, number];
+  undos: number;
+}
+
+/**
+ * Early tiers can be cruised through; later tiers demand planning but always leave at least one
+ * spare tray slot, and Undo covers the occasional misstep.
+ */
+const TIERS: Tier[] = [
+  { upTo: 3, waves: 1, waveCost: [0, 1], instances: [2, 3], undos: 3 },
+  { upTo: 7, waves: 2, waveCost: [0, 2], instances: [2, 3], undos: 3 },
+  { upTo: 12, waves: 2, waveCost: [1, 3], instances: [2, 3], undos: 2 },
+  { upTo: 20, waves: 3, waveCost: [2, 3], instances: [1, 3], undos: 2 },
+  { upTo: 30, waves: 3, waveCost: [2, 4], instances: [1, 2], undos: 1 },
+  { upTo: Infinity, waves: 4, waveCost: [3, 4], instances: [1, 2], undos: 1 },
+];
+
 export function difficultyFor(n: number): Difficulty {
-  const waves = n <= 2 ? 1 : n <= 5 ? 2 : n <= 10 ? 3 : 4;
+  const tier = TIERS.find((t) => n <= t.upTo)!;
   const objectCount = Math.min(14 + n * 3, 64);
   return {
     objectCount,
-    waves,
-    instances: n <= 3 ? [2, 3] : n <= 8 ? [1, 3] : [1, 2],
-    waveCost: n <= 2 ? [0, 2] : n <= 5 ? [1, 3] : n <= 10 ? [2, 4] : n <= 16 ? [3, 5] : [4, 5],
-    targetDepth: Math.max(0.2, 0.7 - n * 0.05),
-    minVisible: Math.max(0.1, 0.5 - n * 0.03),
-    piles: Math.min(3 + Math.floor(n / 3), 7),
-    pileSpread: Math.max(60, 110 - n * 3),
+    waves: tier.waves,
+    instances: tier.instances,
+    waveCost: tier.waveCost,
+    targetDepth: Math.max(0.2, 0.75 - n * 0.03),
+    minVisible: Math.max(0.12, 0.55 - n * 0.02),
+    piles: Math.min(3 + Math.floor(n / 4), 7),
+    pileSpread: Math.max(60, 110 - n * 2),
     sticker: n >= 2,
-    parTimeSec: Math.round(20 + waves * 20 + objectCount * 0.4),
+    parTimeSec: Math.round(20 + tier.waves * 20 + objectCount * 0.4),
+    undos: tier.undos,
   };
 }
 
@@ -227,6 +250,7 @@ export function generateLevel(n: number, baseSeed = 1337): LevelData {
       waves,
       traySize: TRAY_SIZE,
       parTimeSec: d.parTimeSec,
+      undos: d.undos,
     };
     if (tune(level, d, rng)) {
       level.objects.sort((a, b) => a.z - b.z);
