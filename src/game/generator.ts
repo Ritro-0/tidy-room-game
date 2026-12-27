@@ -1,4 +1,5 @@
 import { Board } from './board';
+import { stickerForLevel } from './catalog';
 import { KINDS, STICKER_SIZE, kindDef } from './kinds';
 import { gaussian, mulberry32, pick, randInt, shuffle, type Rng } from './rng';
 import type { LevelData, PlacedObject } from './types';
@@ -34,15 +35,15 @@ interface Tier {
 }
 
 /**
- * Early tiers can be cruised through; later tiers demand planning but always leave at least one
- * spare tray slot, and Undo covers the occasional misstep.
+ * Early tiers ask for a little planning; later tiers demand more, but each wave still leaves at
+ * least one spare tray slot, and Undo covers the occasional misstep.
  */
 const TIERS: Tier[] = [
-  { upTo: 3, waves: 1, waveCost: [0, 1], instances: [2, 3], undos: 3 },
-  { upTo: 7, waves: 2, waveCost: [0, 2], instances: [2, 3], undos: 3 },
-  { upTo: 12, waves: 2, waveCost: [1, 3], instances: [2, 3], undos: 2 },
-  { upTo: 20, waves: 3, waveCost: [2, 3], instances: [1, 3], undos: 2 },
-  { upTo: 30, waves: 3, waveCost: [2, 4], instances: [1, 2], undos: 1 },
+  { upTo: 2, waves: 1, waveCost: [1, 2], instances: [2, 3], undos: 2 },
+  { upTo: 5, waves: 2, waveCost: [2, 3], instances: [2, 3], undos: 2 },
+  { upTo: 10, waves: 2, waveCost: [2, 3], instances: [1, 3], undos: 2 },
+  { upTo: 18, waves: 3, waveCost: [2, 4], instances: [1, 3], undos: 2 },
+  { upTo: 30, waves: 3, waveCost: [3, 4], instances: [1, 2], undos: 1 },
   { upTo: Infinity, waves: 4, waveCost: [3, 4], instances: [1, 2], undos: 1 },
 ];
 
@@ -90,7 +91,8 @@ function initialLayout(n: number, d: Difficulty, rng: Rng): { objects: PlacedObj
     for (let i = 0; i < count; i++) drafts.push({ kind, depth: rng() * d.targetDepth });
   }
   while (drafts.length < d.objectCount) drafts.push({ kind: pick(rng, clutterKinds), depth: rng() });
-  if (d.sticker) drafts.push({ kind: 'sticker', depth: rng() * 0.35, stickerId: `level-${n}` });
+  const stickerId = stickerForLevel(n);
+  if (d.sticker && stickerId) drafts.push({ kind: 'sticker', depth: rng() * 0.35, stickerId });
   drafts.sort((a, b) => a.depth - b.depth);
 
   const piles = Array.from({ length: d.piles }, () => ({

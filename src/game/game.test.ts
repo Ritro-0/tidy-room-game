@@ -113,7 +113,7 @@ describe('generateLevel', () => {
       const e = evaluate(lvl);
       expect(e.solvable, `level ${n}`).toBe(true);
       expect(Math.max(...e.waveCosts), `level ${n} leaves a spare slot`).toBeLessThan(lvl.traySize);
-      if (n <= 3) expect(Math.max(...e.waveCosts), `level ${n} is easy`).toBeLessThanOrEqual(1);
+      if (n <= 2) expect(Math.max(...e.waveCosts), `level ${n} asks for planning`).toBeGreaterThanOrEqual(1);
       expect(new LevelGame(lvl).status, `level ${n}`).toBe('playing');
     }
   });

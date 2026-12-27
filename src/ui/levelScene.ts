@@ -1,8 +1,10 @@
 import { Container, Graphics, type Text, type Ticker } from 'pixi.js';
+import { audio } from '../game/audio';
 import { generateLevel } from '../game/generator';
 import { PALETTE, kindDef } from '../game/kinds';
 import { LevelGame, type TapOutcome } from '../game/levelGame';
-import { COINS_FOR_CLEAR, COINS_FOR_PAR } from '../game/save';
+import { COINS_FOR_CLEAR, COINS_FOR_PAR, applyClear } from '../game/save';
+import { drawLevelRoom } from '../art/scenes';
 import { DESIGN_H, DESIGN_W, ROOM_X, ROOM_Y, TARGET_SLOT, TRAY_SLOT } from './layout';
 import { createObjectView, drawKind } from './objectView';
 import type { Host, Scene } from './scene';
@@ -82,7 +84,7 @@ export class LevelScene implements Scene {
       this.views.set(o.uid, v);
     }
 
-    const menu = button('Menu', 130, 56, () => host.showMenu(), PALETTE.parchmentDark);
+    const menu = button('Map', 130, 56, () => host.showMap(), PALETTE.parchmentDark);
     menu.position.set(90, 50);
     this.waveText = label('', { fontSize: 30, fontWeight: 'bold' });
     this.waveText.position.set(DESIGN_W / 2, 50);
@@ -124,16 +126,15 @@ export class LevelScene implements Scene {
 
   private buildBackground(): Container {
     const { roomW, roomH } = this.game.level;
-    const wallH = roomH * 0.28;
-    return new Graphics()
-      .rect(0, 0, DESIGN_W, DESIGN_H)
-      .fill(0x4a3222)
-      .roundRect(ROOM_X, ROOM_Y, roomW, wallH + 20, 16)
-      .fill(PALETTE.parchmentDark)
-      .rect(ROOM_X, ROOM_Y + wallH, roomW, roomH - wallH)
-      .fill(PALETTE.parchment)
-      .roundRect(ROOM_X, ROOM_Y, roomW, roomH, 16)
-      .stroke({ width: 6, color: PALETTE.ink });
+    const bg = new Container();
+    bg.addChild(new Graphics().rect(0, 0, DESIGN_W, DESIGN_H).fill(0x3e2a1c));
+    for (let y = 0; y < DESIGN_H; y += 18) {
+      bg.addChild(new Graphics().rect(0, y, DESIGN_W, 1).fill({ color: 0x2b1d14, alpha: 0.18 }));
+    }
+    const room = drawLevelRoom(roomW, roomH);
+    room.position.set(ROOM_X, ROOM_Y);
+    bg.addChild(room);
+    return bg;
   }
 
   private buildTraySlots(): void {
@@ -239,10 +240,12 @@ export class LevelScene implements Scene {
     const r = out.result;
     switch (r.type) {
       case 'blocked':
+        audio.play('blocked');
         this.shake(uid);
         for (const b of r.blockers) this.flash(b);
         return;
       case 'trayFull':
+        audio.play('trayFull');
         this.shake(uid);
         for (const bg of this.trayBgs) this.flashGraphic(bg);
         return;
@@ -251,9 +254,11 @@ export class LevelScene implements Scene {
       case 'sticker':
         this.host.save.stickers.push(r.stickerId);
         this.host.persist();
+        audio.play('sticker');
         await this.collectSticker(uid);
         break;
       case 'target': {
+        audio.play('chime');
         const c = targetSlotCenter(r.slot);
         this.busy = out.wave !== undefined || out.status !== 'playing';
         await this.fly(uid, c.x, c.y - 12, TARGET_ICON.w, TARGET_ICON.h);
@@ -263,6 +268,7 @@ export class LevelScene implements Scene {
         break;
       }
       case 'tray': {
+        audio.play('pop');
         const c = traySlotCenter(r.slot, this.game.level.traySize);
         this.busy = out.status !== 'playing';
         await this.fly(uid, c.x, c.y, TRAY_ICON, TRAY_ICON);
@@ -279,6 +285,7 @@ export class LevelScene implements Scene {
     if ((this.busy && !failed) || this.trayIcons.length !== this.game.tray.length) return;
     const uid = this.game.undo();
     if (uid === null) return;
+    audio.play('undo');
     this.busy = true;
     if (failed) this.clearOverlay();
 
@@ -416,31 +423,41 @@ export class LevelScene implements Scene {
     void tween(this.ticker, 300, (p) => box.scale.set(lerp(0.8, 1, easeOutBack(p))));
   }
 
+  private leaveToMap(playNext: boolean): void {
+    const from = this.levelNumber;
+    const to = playNext ? this.levelNumber + 1 : Math.max(this.host.save.mapAt, this.host.save.level);
+    this.host.save.mapAt = from;
+    this.host.persist();
+    this.host.showMap({ from, to });
+  }
+
   private async showWin(): Promise<void> {
     const sec = this.elapsedMs / 1000;
     const underPar = sec <= this.game.level.parTimeSec;
-    const coins = COINS_FOR_CLEAR + (underPar ? COINS_FOR_PAR : 0);
-    const save = this.host.save;
-    save.coins += coins;
-    save.level = Math.max(save.level, this.levelNumber + 1);
+    const reward = applyClear(this.host.save, this.levelNumber, underPar);
     this.host.persist();
+    audio.play('win');
     await wait(this.ticker, 250);
-    this.overlay(
-      'Room tidied!',
-      [
-        `Time ${fmtTime(sec)} (par ${fmtTime(this.game.level.parTimeSec)})`,
-        `+${COINS_FOR_CLEAR} coins for clearing`,
-        underPar ? `+${COINS_FOR_PAR} coins for beating par` : 'Beat par for a bonus next time',
-      ],
-      [
-        button('Menu', 220, 90, () => this.host.showMenu(), PALETTE.parchmentDark),
-        button('Next', 220, 90, () => this.host.showLevel(this.levelNumber + 1), PALETTE.sage),
-      ],
-    );
+    const lines = reward.firstClear
+      ? [
+          `Time ${fmtTime(sec)} (par ${fmtTime(this.game.level.parTimeSec)})`,
+          `+${COINS_FOR_CLEAR} coins for clearing`,
+          underPar ? `+${COINS_FOR_PAR} coins for beating par` : 'Beat par for a bonus next time',
+        ]
+      : [
+          `Time ${fmtTime(sec)} (par ${fmtTime(this.game.level.parTimeSec)})`,
+          'Already cleared, so no new coins.',
+          'Stickers you find still count.',
+        ];
+    this.overlay('Room tidied!', lines, [
+      button('Map', 220, 90, () => this.leaveToMap(false), PALETTE.parchmentDark),
+      button('Next', 220, 90, () => this.leaveToMap(true), PALETTE.sage),
+    ]);
   }
 
   private async showFail(): Promise<void> {
     const short = this.game.slotsNeeded() - this.game.freeSlots;
+    audio.play('fail');
     await wait(this.ticker, 250);
     this.overlay(
       'Out of room!',
@@ -452,7 +469,7 @@ export class LevelScene implements Scene {
           : 'Only move what is actually in the way.',
       ],
       [
-        button('Menu', 160, 90, () => this.host.showMenu(), PALETTE.parchmentDark),
+        button('Map', 160, 90, () => this.host.showMap(), PALETTE.parchmentDark),
         button('Retry', 160, 90, () => this.host.showLevel(this.levelNumber), PALETTE.mustard),
         ...(this.game.canUndo() ? [button('Undo', 160, 90, () => void this.undo(), PALETTE.sky)] : []),
       ],

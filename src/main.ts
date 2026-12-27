@@ -1,9 +1,15 @@
 import { Application, Container } from 'pixi.js';
+import { audio } from './game/audio';
 import { loadSave, writeSave } from './game/save';
+import { loadPlayerAvatar } from './art/avatar';
 import { DESIGN_H, DESIGN_W } from './ui/layout';
+import { AlbumScene } from './ui/albumScene';
 import { LevelScene } from './ui/levelScene';
-import { MenuScene } from './ui/menuScene';
+import { MapScene } from './ui/mapScene';
+import { RoomScene } from './ui/roomScene';
 import type { Host, Scene } from './ui/scene';
+import { SettingsScene } from './ui/settingsScene';
+import { ShopScene } from './ui/shopScene';
 
 async function boot() {
   const app = new Application();
@@ -34,18 +40,29 @@ async function boot() {
     root.addChild(scene.view);
   };
 
+  const save = loadSave();
+  await loadPlayerAvatar();
+  audio.setSfx(save.sfx);
+  audio.setMusic(save.music);
+  const unlock = () => audio.unlock();
+  window.addEventListener('pointerdown', unlock, { once: true });
+
   const host: Host = {
     app,
-    save: loadSave(),
+    save,
     persist: () => writeSave(host.save),
-    showMenu: () => show(new MenuScene(host)),
+    showMap: (travel) => show(new MapScene(host, travel)),
+    showRoom: () => show(new RoomScene(host)),
+    showShop: () => show(new ShopScene(host)),
+    showAlbum: () => show(new AlbumScene(host)),
+    showSettings: () => show(new SettingsScene(host)),
     showLevel: (n) => show(new LevelScene(host, n)),
   };
 
   const params = new URLSearchParams(location.search);
   const startLevel = Number(params.get('level'));
   if (startLevel > 0) host.showLevel(startLevel);
-  else host.showMenu();
+  else host.showMap();
 }
 
 void boot();

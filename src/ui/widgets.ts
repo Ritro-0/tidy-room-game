@@ -18,7 +18,9 @@ export function button(text: string, w: number, h: number, onTap: () => void, co
     .fill(PALETTE.ink)
     .roundRect(-w / 2, -h / 2, w, h, 18)
     .fill(color)
-    .stroke({ width: 4, color: PALETTE.ink });
+    .stroke({ width: 4, color: PALETTE.ink })
+    .roundRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 14, 12)
+    .stroke({ width: 1.6, color: PALETTE.cream, alpha: 0.45 });
   const t = label(text, { fontSize: Math.min(34, h * 0.42), fontWeight: 'bold' });
   c.addChild(bg, t);
   c.eventMode = 'static';
@@ -32,6 +34,8 @@ export function button(text: string, w: number, h: number, onTap: () => void, co
 
 export function panel(w: number, h: number, fill: number = PALETTE.parchment): Graphics {
   return new Graphics()
+    .roundRect(-w / 2, -h / 2 + 5, w, h, 24)
+    .fill({ color: PALETTE.ink, alpha: 0.18 })
     .roundRect(-w / 2, -h / 2, w, h, 24)
     .fill(fill)
     .stroke({ width: 5, color: PALETTE.ink });
